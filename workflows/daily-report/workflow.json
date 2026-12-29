@@ -1,0 +1,60 @@
+{
+  "name": "Synthetic Daily Policy Report",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "days", "triggerAtHour": 17 }] } },
+      "id": "schedule",
+      "name": "Daily Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\nconst dateAfter = days => new Date(Date.parse(today + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);\nreturn [{ id: 'POL-SYN-001', expiryDate: dateAfter(7) }, { id: 'POL-SYN-002', expiryDate: dateAfter(45) }].map(json => ({ json }));"
+      },
+      "id": "source",
+      "name": "Synthetic Policies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\nconst start = Date.parse(today + 'T00:00:00Z');\nconst policies = $input.all().map(item => item.json);\nconst expiringWithin30Days = policies.filter(policy => {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(policy.expiryDate ?? '')) throw new Error('Invalid expiry date');\n  const expiry = Date.parse(policy.expiryDate + 'T00:00:00Z');\n  if (!Number.isFinite(expiry) || new Date(expiry).toISOString().slice(0, 10) !== policy.expiryDate) throw new Error('Invalid expiry date');\n  const days = (expiry - start) / 86400000;\n  return days >= 0 && days <= 30;\n}).length;\nreturn [{ json: { date: today, totalPolicies: policies.length, expiringWithin30Days } }];"
+      },
+      "id": "report",
+      "name": "Build Daily Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://notify.example.invalid/reports",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "send",
+      "name": "Send Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 0],
+      "credentials": {
+        "httpHeaderAuth": { "id": "PLACEHOLDER_NOTIFY_CREDENTIAL", "name": "PLACEHOLDER Notification Header Auth" }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Schedule": { "main": [[{ "node": "Synthetic Policies", "type": "main", "index": 0 }]] },
+    "Synthetic Policies": { "main": [[{ "node": "Build Daily Report", "type": "main", "index": 0 }]] },
+    "Build Daily Report": { "main": [[{ "node": "Send Report", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Bangkok" }
+}

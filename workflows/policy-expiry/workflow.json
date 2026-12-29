@@ -1,0 +1,60 @@
+{
+  "name": "Synthetic Policy Expiry Alerts",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "days", "triggerAtHour": 9 }] } },
+      "id": "schedule",
+      "name": "Daily Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\nconst dateAfter = days => new Date(Date.parse(today + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);\nreturn [{ id: 'POL-SYN-001', expiryDate: dateAfter(7) }, { id: 'POL-SYN-002', expiryDate: dateAfter(45) }].map(json => ({ json }));"
+      },
+      "id": "source",
+      "name": "Synthetic Policies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');\nreturn $input.all().flatMap(({ json }) => {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(json.expiryDate ?? '')) throw new Error('Invalid expiry date');\n  const expiry = Date.parse(json.expiryDate + 'T00:00:00Z');\n  if (!Number.isFinite(expiry) || new Date(expiry).toISOString().slice(0, 10) !== json.expiryDate) throw new Error('Invalid expiry date');\n  const daysRemaining = (expiry - today) / 86400000;\n  return daysRemaining >= 0 && daysRemaining <= 30 ? [{ json: { ...json, daysRemaining } }] : [];\n});"
+      },
+      "id": "filter",
+      "name": "Find Expiring Policies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://notify.example.invalid/alerts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ type: 'policy-expiry', policyId: $json.id, expiryDate: $json.expiryDate, daysRemaining: $json.daysRemaining }) }}",
+        "options": {}
+      },
+      "id": "notify",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 0],
+      "credentials": {
+        "httpHeaderAuth": { "id": "PLACEHOLDER_NOTIFY_CREDENTIAL", "name": "PLACEHOLDER Notification Header Auth" }
+      }
+    }
+  ],
+  "connections": {
+    "Daily Schedule": { "main": [[{ "node": "Synthetic Policies", "type": "main", "index": 0 }]] },
+    "Synthetic Policies": { "main": [[{ "node": "Find Expiring Policies", "type": "main", "index": 0 }]] },
+    "Find Expiring Policies": { "main": [[{ "node": "Send Alert", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Bangkok" }
+}
